@@ -1,0 +1,236 @@
+const { Client, LocalAuth, MessageMedia } = require("whatsapp-web.js");
+const qrcode = require("qrcode-terminal");
+const axios = require("axios");
+
+const client = new Client({
+authStrategy: new LocalAuth(),
+});
+
+client.on("qr", (qr) => {
+qrcode.generate(qr, { small: true });
+});
+
+client.on("ready", () => {
+console.log("✅ Bot is online with fun commands!");
+});
+
+client.on("message", async (msg) => {
+if (!msg.body.startsWith("!")) return;
+
+const chat = await msg.getChat();  
+const sender = await msg.getContact();  
+const args = msg.body.slice(1).trim().split(" ");  
+const command = args[0].toLowerCase();  
+const mentions = await msg.getMentions();  
+
+// ✅ Check if user is group admin  
+async function isAdmin() {  
+    if (!chat.isGroup) return false;  
+    const admins = chat.participants.filter(p => p.isAdmin);  
+    return admins.some(a => a.id._serialized === sender.id._serialized);  
+}  
+
+// ===================================  
+// 🔐 ADMIN COMMANDS  
+// ===================================  
+if (command === "close") {  
+    if (chat.isGroup && await isAdmin()) {  
+        await chat.setMessagesAdminsOnly(true);  
+        msg.reply("🔒 Group has been closed by admin.");  
+    }  
+}  
+
+if (command === "open") {  
+    if (chat.isGroup && await isAdmin()) {  
+        await chat.setMessagesAdminsOnly(false);  
+        msg.reply("🔓 Group has been opened by admin.");  
+    }  
+}  
+
+if (command === "delete") {  
+    if (await isAdmin() && msg.hasQuotedMsg) {  
+        const quotedMsg = await msg.getQuotedMessage();  
+        await quotedMsg.delete(true);  
+        msg.reply("🗑 Message deleted by admin.");  
+    }  
+}  
+
+if (command === "promote") {  
+    if (chat.isGroup && await isAdmin() && mentions.length > 0) {  
+        for (let m of mentions) {  
+            await chat.promoteParticipants([m.id._serialized]);  
+        }  
+        msg.reply("✅ User promoted to admin.");  
+    }  
+}  
+
+if (command === "demote") {  
+    if (chat.isGroup && await isAdmin() && mentions.length > 0) {  
+        for (let m of mentions) {  
+            await chat.demoteParticipants([m.id._serialized]);  
+        }  
+        msg.reply("❌ User demoted from admin.");  
+    }  
+}  
+
+if (command === "kick") {  
+    if (chat.isGroup && await isAdmin() && mentions.length > 0) {  
+        for (let m of mentions) {  
+            await chat.removeParticipants([m.id._serialized]);  
+        }  
+        msg.reply("👢 User has been kicked out.");  
+    }  
+}  
+
+if (command === "add") {  
+    if (chat.isGroup && await isAdmin() && args[1]) {  
+        let number = args[1].replace(/[^0-9]/g, "");  
+        await chat.addParticipants([${number}@c.us]);  
+        msg.reply(✅ Added user: ${number});  
+    }  
+}  
+
+if (command === "invitelink") {  
+    if (chat.isGroup) {  
+        const code = await chat.getInviteCode();  
+        msg.reply(🔗 Group invite link: https://chat.whatsapp.com/${code});  
+    }  
+}  
+
+if (command === "ping") {  
+    if (chat.isGroup && await isAdmin()) {  
+        let text = "📢 Attention everyone: ";  
+        let mentionsArr = [];  
+
+        for (let participant of chat.participants) {  
+            const contact = await client.getContactById(participant.id._serialized);  
+            mentionsArr.push(contact);  
+            text += `@${participant.id.user} `;  
+        }  
+
+        await chat.sendMessage(text, { mentions: mentionsArr });  
+    }  
+}  
+
+if (command === "groupinfo") {  
+    if (chat.isGroup) {  
+        let admins = chat.participants.filter(p => p.isAdmin).length;  
+        msg.reply(  
+            📌 *Group Info*\n\n +  
+            👥 Name: ${chat.name}\n +  
+            📝 Description: ${chat.description || "No description"}\n +  
+            👤 Members: ${chat.participants.length}\n +  
+            ⭐ Admins: ${admins}  
+        );  
+    }  
+}  
+
+if (command === "admins") {  
+    if (chat.isGroup) {  
+        let text = "⭐ Group Admins:\n";  
+        let mentionsArr = [];  
+        for (let participant of chat.participants.filter(p => p.isAdmin)) {  
+            const contact = await client.getContactById(participant.id._serialized);  
+            mentionsArr.push(contact);  
+            text += @${participant.id.user}\n;  
+        }  
+        await chat.sendMessage(text, { mentions: mentionsArr });  
+    }  
+}  
+
+if (command === "me") {  
+    msg.reply(  
+        🙋 *Your Info*\n\n +  
+        👤 Name: ${sender.pushname}\n +  
+        📱 Number: ${sender.number}\n +  
+        💬 Status: ${sender.status || "No status"}  
+    );  
+}  
+
+// ===================================  
+// 🎉 FUN COMMANDS  
+// ===================================  
+
+if (command === "sticker") {  
+    if (msg.hasMedia) {  
+        const media = await msg.downloadMedia();  
+        await chat.sendMessage(media, { sendMediaAsSticker: true });  
+    } else if (msg.hasQuotedMsg) {  
+        const quoted = await msg.getQuotedMessage();  
+        if (quoted.hasMedia) {  
+            const media = await quoted.downloadMedia();  
+            await chat.sendMessage(media, { sendMediaAsSticker: true });  
+        }  
+    } else {  
+        msg.reply("📸 Reply to an image/video or send one with !sticker.");  
+    }  
+}  
+
+if (command === "quote") {  
+    try {  
+        let res = await axios.get("https://api.quotable.io/random");  
+        msg.reply(💡 *Quote:*\n_${res.data.content}_\n– *${res.data.author}*);  
+    } catch {  
+        msg.reply("⚠ Couldn’t fetch a quote.");  
+    }  
+}  
+
+if (command === "meme") {  
+    try {  
+        let res = await axios.get("https://meme-api.com/gimme");  
+        const meme = await MessageMedia.fromUrl(res.data.url);  
+        await chat.sendMessage(meme, { caption: res.data.title });  
+    } catch {  
+        msg.reply("⚠ Couldn’t fetch a meme.");  
+    }  
+}  
+
+if (command === "say") {  
+    if (args.length > 1) {  
+        msg.reply(args.slice(1).join(" "));  
+    } else {  
+        msg.reply("✍ Usage: !say your message");  
+    }  
+}  
+
+if (command === "joke") {  
+    try {  
+        let res = await axios.get("https://v2.jokeapi.dev/joke/Any");  
+        if (res.data.type === "single") {  
+            msg.reply(😂 ${res.data.joke});  
+        } else {  
+            msg.reply(😂 ${res.data.setup}\n👉 ${res.data.delivery});  
+        }  
+    } catch {  
+        msg.reply("⚠ Couldn’t fetch a joke.");  
+    }  
+}  
+
+if (command === "help") {  
+    msg.reply(  
+        🛠 *Bot Commands* 🛠\n\n +  
+        🔐 *Admin Commands*\n +  
+        !close – Close group\n +  
+        !open – Open group\n +  
+        !delete – Delete replied message\n +  
+        !promote @user – Make admin\n +  
+        !demote @user – Remove admin\n +  
+        !kick @user – Kick member\n +  
+        !add 923xxxx – Add member\n +  
+        !invitelink – Get invite link\n +  
+        !ping – Mention all members\n +  
+        !groupinfo – Show group info\n +  
+        !admins – List group admins\n\n +  
+        🎉 *Fun Commands*\n +  
+        !sticker – Make sticker from image/video\n +  
+        !quote – Get random quote\n +  
+        !meme – Random meme\n +  
+        !say text – Repeat your text\n +  
+        !joke – Random joke\n +  
+        !me – Show your info  
+    );  
+}
+
+});
+
+client.initialize();
